@@ -46,7 +46,11 @@ export default function BookingCalendar() {
     getCourts().then(data => {
       setCourts(data);
       if (data.length > 0) setCourtId(data[0].id);
-    }).finally(() => setLoadingCourts(false));
+    })
+      // Si falla (p. ej. 401 con la sesión vencida: el interceptor ya redirige a /login)
+      // se maneja acá para que no quede como promesa rechazada sin manejar.
+      .catch(() => setCourts([]))
+      .finally(() => setLoadingCourts(false));
   }, []);
 
   useEffect(() => {
