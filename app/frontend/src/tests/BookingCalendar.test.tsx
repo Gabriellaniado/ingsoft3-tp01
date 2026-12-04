@@ -64,6 +64,21 @@ describe('BookingCalendar — carga inicial', () => {
     expect(screen.getByText(/no hay canchas disponibles/i)).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
+
+  // Caso detectado por Sentry en PROD: con la sesión vencida GET /api/courts responde 401.
+  // El rechazo tiene que quedar manejado (antes llegaba a Sentry como "Unhandled").
+  it('maneja el rechazo de getCourts (sesión vencida, 401) sin dejar la promesa sin manejar', async () => {
+    const { getCourts } = await import('../api/courts');
+    vi.mocked(getCourts).mockRejectedValueOnce(new Error('Request failed with status code 401'));
+
+    renderCalendar();
+
+    await waitFor(() => {
+      expect(screen.queryByText(/cargando/i)).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/no hay canchas disponibles/i)).toBeInTheDocument();
+  });
 });
 
 describe('BookingCalendar — interacción y navegación', () => {
