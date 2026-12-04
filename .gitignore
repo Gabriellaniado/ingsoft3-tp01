@@ -53,6 +53,9 @@ test-results.txt
 courts_coverage.out
 bookings_coverage.out
 
+# Reporte HTML de cobertura del frontend (lo genera vitest, no se versiona)
+app/frontend/coverage/
+
 # ==========================================
 # IDEs y Editores
 # ==========================================
