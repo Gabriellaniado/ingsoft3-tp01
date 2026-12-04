@@ -19,4 +19,8 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 # y el DNS resolver de Docker). Render los pisa con sus propias variables de entorno.
 ENV BACKEND_URL=http://backend:8080 \
     DNS_RESOLVER=127.0.0.11
+# Commit del que sale la imagen: se publica en /version.json para que el smoke test
+# verifique qué versión sirve el entorno. Última capa para no romper el cache.
+ARG GIT_SHA=dev
+RUN echo "{\"version\":\"$GIT_SHA\"}" > /usr/share/nginx/html/version.json
 EXPOSE 80

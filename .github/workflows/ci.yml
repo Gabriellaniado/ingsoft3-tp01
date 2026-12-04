@@ -90,6 +90,7 @@ jobs:
           context: ./app/backend
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: ghcr.io/gabriellaniado/ingsoft3-tp01-backend:sha-${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
@@ -161,6 +162,7 @@ jobs:
           context: ./app/frontend
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: ghcr.io/gabriellaniado/ingsoft3-tp01-frontend:sha-${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
@@ -181,21 +183,31 @@ jobs:
           curl -fsS --max-time 30 --get --data-urlencode "imgURL=$IMG_API" "$HOOK_API"
           curl -fsS --max-time 30 --get --data-urlencode "imgURL=$IMG_FRONT" "$HOOK_FRONT"
 
-      - name: Smoke test (espera a que QA conteste)
+      - name: Smoke test (QA sirve la imagen de este commit)
         shell: bash
         env:
           URL_API: https://turnero-api-qa.onrender.com
           URL_FRONT: https://turnero-front-qa.onrender.com
         run: |
-          echo "Esperando a que QA esté vivo..."
+          # No alcanza con que responda 200: Render sigue sirviendo la versión anterior
+          # mientras arranca la nueva (o si el deploy falla). Esperamos a que la api y el
+          # front informen EXACTAMENTE el commit de esta corrida.
+          ESPERADO="${{ github.sha }}"
+          echo "Esperando a que QA sirva la imagen de $ESPERADO..."
           for i in $(seq 1 30); do
-            if curl -fsS --max-time 10 "$URL_API/health" \
-               && curl -fsS --max-time 10 "$URL_FRONT/" > /dev/null; then
-              echo "✅ QA responde (API + front)"; exit 0
+            API=$(curl -fsS --max-time 10 "$URL_API/health" | jq -r '.version // empty' 2>/dev/null || true)
+            FRONT=$(curl -fsS --max-time 10 "$URL_FRONT/version.json" | jq -r '.version // empty' 2>/dev/null || true)
+            echo "intento $i: api=${API:-sin respuesta} front=${FRONT:-sin respuesta}"
+            if [ "$API" = "$ESPERADO" ] && [ "$FRONT" = "$ESPERADO" ]; then
+              echo "✅ QA sirve la imagen del commit $ESPERADO (api + front)"
+              echo "✅ QA sirve \`sha-$ESPERADO\` (api y front)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
             sleep 20
           done
-          echo "❌ QA no respondió a tiempo"; exit 1
+          echo "❌ QA no llegó a la versión $ESPERADO: api=${API:-sin respuesta} front=${FRONT:-sin respuesta}"
+          echo "❌ QA sigue sirviendo api=\`${API:-sin respuesta}\` front=\`${FRONT:-sin respuesta}\`, se esperaba \`sha-$ESPERADO\`" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
   integracion:
     runs-on: ubuntu-latest
@@ -287,20 +299,30 @@ jobs:
           curl -fsS --max-time 30 --get --data-urlencode "imgURL=$IMG_API" "$HOOK_API"
           curl -fsS --max-time 30 --get --data-urlencode "imgURL=$IMG_FRONT" "$HOOK_FRONT"
 
-      - name: Smoke test PROD
+      - name: Smoke test PROD (sirve la imagen de este commit)
         shell: bash
         env:
           URL_API: https://turnero-api-prod.onrender.com
           URL_FRONT: https://turnero-front-prod.onrender.com
         run: |
-          echo "Esperando a que PROD esté vivo..."
+          # No alcanza con que responda 200: Render sigue sirviendo la versión anterior
+          # mientras arranca la nueva (o si el deploy falla). Esperamos a que la api y el
+          # front informen EXACTAMENTE el commit de esta corrida.
+          ESPERADO="${{ github.sha }}"
+          echo "Esperando a que PROD sirva la imagen de $ESPERADO..."
           for i in $(seq 1 30); do
-            if curl -fsS --max-time 10 "$URL_API/health" \
-               && curl -fsS --max-time 10 "$URL_FRONT/" > /dev/null; then
-              echo "✅ PROD responde (API + front)"; exit 0
+            API=$(curl -fsS --max-time 10 "$URL_API/health" | jq -r '.version // empty' 2>/dev/null || true)
+            FRONT=$(curl -fsS --max-time 10 "$URL_FRONT/version.json" | jq -r '.version // empty' 2>/dev/null || true)
+            echo "intento $i: api=${API:-sin respuesta} front=${FRONT:-sin respuesta}"
+            if [ "$API" = "$ESPERADO" ] && [ "$FRONT" = "$ESPERADO" ]; then
+              echo "✅ PROD sirve la imagen del commit $ESPERADO (api + front)"
+              echo "✅ PROD sirve \`sha-$ESPERADO\` (api y front)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
             sleep 20
           done
-          echo "❌ PROD no respondió a tiempo"; exit 1
+          echo "❌ PROD no llegó a la versión $ESPERADO: api=${API:-sin respuesta} front=${FRONT:-sin respuesta}"
+          echo "❌ PROD sigue sirviendo api=\`${API:-sin respuesta}\` front=\`${FRONT:-sin respuesta}\`, se esperaba \`sha-$ESPERADO\`" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
 

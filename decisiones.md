@@ -798,3 +798,28 @@ Utilicé asistencia de IA (Antigravity/Gemini) como herramienta de consulta téc
 Cada comando, prueba local, navegación en consola (Render, UptimeRobot, Sentry y GitHub), aprobación de despliegue y validación de métricas fue ejecutada, comprobada y defendida personalmente por mí.
 
 
+
+# Post parcial (preparación del Integrador)
+
+## Triage de Dependabot y CodeQL
+
+- **Qué mergeé**: solo actualizaciones *patch* con el CI en verde. Entró el PR #70 (`follow-redirects` 1.16.1 → 1.16.2), que cerró una alerta alta de Dependabot.
+- **Qué dejé abierto y por qué**: los PRs #61 (`source-map-js`) y #57 (`@playwright/test`) eran *patch*, pero al pedirles `@dependabot rebase` Dependabot los actualizó a la última versión disponible y pasaron a ser *minor* (1.2.1 → 1.3.0 y 1.64.0 → 1.65.1). Los dejé abiertos para revisarlos aparte. Los saltos *major* (TypeScript 7, Vitest 5, `actions/setup-node` 6, etc.) también quedan abiertos: algunos rompen el CI, que es justamente lo que el gate tiene que frenar.
+- **Prioridad pendiente**: las 2 alertas críticas de `github.com/jackc/pgx/v5`, que es una dependencia indirecta y se actualiza con `gorm.io/driver/postgres` (PR #49).
+- **CodeQL**: la alerta alta `js/xss-through-dom` estaba en `app/frontend/coverage/sorter.js`, que no es código de la app sino el reporte HTML que genera vitest y que había quedado commiteado por error. En el PR #72 lo agregué al `.gitignore` y lo saqué del repo. Las alertas medias `actions/missing-workflow-permissions` quedan abiertas como pendiente.
+
+## Dos deploys a PROD en fila: qué hace `concurrency`
+
+Al mergear #70 y #72 seguidos quedaron dos corridas de `main` esperando PROD. La primera tomó el grupo `deploy-prod` mientras esperaba aprobación y la segunda quedó en *pending* detrás. Aprobé la primera (era una imagen ya verificada en QA y e2e) y después la segunda, que traía los dos cambios. El `concurrency` del job `deploy-prod` serializa los deploys a PROD sin bloquear el build, QA ni la e2e de las otras corridas. Si llega una tercera corrida, GitHub cancela la pendiente y deja la más nueva.
+
+## El smoke test verifica qué versión sirve cada entorno
+
+- **Problema**: el smoke de QA y PROD solo comprobaba que la api y el front respondieran 200. Render sigue sirviendo la versión anterior mientras arranca la nueva (o si el deploy falla), así que el smoke podía dar verde contra la imagen vieja, y la integración y la e2e terminaban probando código viejo.
+- **Solución**:
+  1. El pipeline pasa el commit como `build-args: GIT_SHA=${{ github.sha }}` al construir las dos imágenes.
+  2. El backend lo guarda en `ENV GIT_SHA` y `/health` devuelve `{"status":"ok","version":"<commit>"}` (sigue respondiendo GET y HEAD para UptimeRobot).
+  3. El frontend lo escribe en `/usr/share/nginx/html/version.json`, que nginx sirve como archivo estático.
+  4. El smoke de QA y PROD consulta `/health` y `/version.json` cada 20 s, imprime qué versión está sirviendo cada uno y solo da verde cuando los dos informan el `github.sha` de la corrida. Si en 30 intentos no llega, falla y frena el resto de la cadena. El resultado queda en el *Summary* de la corrida.
+- **Por qué en la última capa**: el `ARG GIT_SHA` va al final de la etapa runtime de cada Dockerfile. Como cambia en cada commit, si estuviera más arriba invalidaría el cache de `npm ci`, `go build` y del stage de test.
+- **Local**: el default es `GIT_SHA=dev`, así que `docker compose` sigue funcionando sin pasar nada.
+- **Extra**: después de un rollback con `imgURL`, `/health` muestra el commit viejo, así que se puede comprobar en vivo qué versión corre en PROD.
