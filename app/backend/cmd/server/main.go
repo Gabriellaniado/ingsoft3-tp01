@@ -132,8 +132,11 @@ func main() {
 	}
 
 	// Health check — soporta tanto GET como HEAD (requerido por monitores externos como UptimeRobot).
+	// "version" es el commit del que salió la imagen (GIT_SHA, grabado en el build):
+	// el smoke test del pipeline lo compara con el commit que acaba de desplegar.
+	version := env("GIT_SHA", "dev")
 	healthHandler := func(c *gin.Context) {
-		c.JSON(200, gin.H{"status": "ok"})
+		c.JSON(200, gin.H{"status": "ok", "version": version})
 	}
 	r.GET("/health", healthHandler)
 	r.HEAD("/health", healthHandler)
